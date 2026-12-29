@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#e10600">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Гонка-таймер 🏁</title>
+<style>
+  :root{
+    --red:#e10600; --dark:#15151e; --panel:#1f1f2b; --light:#f5f5f5;
+    --yellow:#ffd400; --green:#3f9e3a;
+  }
+  *{box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent;}
+  html,body{height:100%;}
+  body{
+    font-family:"Segoe UI", system-ui, Arial, sans-serif;
+    background:var(--dark); color:var(--light);
+    display:flex; flex-direction:column; height:100dvh; overflow:hidden;
+    user-select:none;
+  }
+  header{
+    background:var(--red);
+    padding:10px 16px 8px;
+    text-align:center;
+    position:relative;
+    flex:none;
+  }
+  header h1{
+    font-size:clamp(18px,3.5vw,26px);
+    font-style:italic; font-weight:900; letter-spacing:2px;
+    text-transform:uppercase;
+    text-shadow:2px 2px 0 rgba(0,0,0,.35);
+  }
+  .checker{
+    height:10px; flex:none;
+    background:repeating-conic-gradient(#fff 0% 25%, #111 0% 50%) 0 0/20px 20px;
+  }
+  #trackWrap{position:relative; flex:1 1 auto; min-height:0;}
+  canvas{position:absolute; inset:0; width:100%; height:100%; display:block;}
+  #hud{
+    position:absolute; top:10px; left:50%; transform:translateX(-50%);
+    background:rgba(21,21,30,.85);
+    border:2px solid var(--red);
+    border-radius:14px;
+    padding:6px 18px 8px;
+    text-align:center;
+    pointer-events:none;
+    min-width:180px;
+  }
+  #timeText{
+    font-family:Consolas, "Courier New", monospace;
+    font-size:clamp(26px,6vw,44px);
+    font-weight:700; line-height:1.1;
+    color:var(--yellow);
+    font-variant-numeric:tabular-nums;
+  }
+  #progressBar{
+    height:6px; background:#333; border-radius:3px; margin-top:5px; overflow:hidden;
+  }
+  #progressFill{height:100%; width:0%; background:linear-gradient(90deg,var(--red),var(--yellow)); border-radius:3px;}
+  #finishOverlay{
+    position:absolute; inset:0; display:none;
+    align-items:center; justify-content:center; flex-direction:column; gap:14px;
+    background:rgba(21,21,30,.72); backdrop-filter:blur(2px);
+  }
+  #finishOverlay.show{display:flex;}
+  #finishOverlay .flag{font-size:clamp(60px,14vw,110px); animation:wave 1s ease-in-out infinite alternate;}
+  @keyframes wave{from{transform:rotate(-12deg)}to{transform:rotate(12deg)}}
+  #finishOverlay .win{
+    font-size:clamp(34px,8vw,64px); font-weight:900; font-style:italic;
+    color:var(--yellow); text-shadow:3px 3px 0 var(--red); letter-spacing:3px;
+  }
+  #controls{
+    flex:none;
+    background:var(--panel);
+    border-top:3px solid var(--red);
+    padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+    display:flex; flex-direction:column; gap:8px; align-items:center;
+  }
+  .timeInputs{display:flex; gap:10px; align-items:end; justify-content:center;}
+  .timeInputs label{display:flex; flex-direction:column; align-items:center; gap:2px;
+    font-size:11px; letter-spacing:1px; color:#aaa; text-transform:uppercase;}
+  .timeInputs input{
+    width:72px; padding:8px 4px; text-align:center;
+    font-size:22px; font-weight:700; font-family:Consolas, monospace;
+    background:var(--dark); color:var(--light);
+    border:2px solid #444; border-radius:10px; outline:none;
+  }
+  .timeInputs input:focus{border-color:var(--yellow);}
+  .timeInputs input:disabled{opacity:.45;}
+  .presets{display:flex; gap:6px; flex-wrap:wrap; justify-content:center;}
+  .presets button{
+    background:var(--dark); color:#ccc; border:1px solid #444;
+    border-radius:20px; padding:5px 12px; font-size:13px; cursor:pointer;
+  }
+  .presets button:active{background:var(--red); color:#fff;}
+  .presets button:disabled{opacity:.45;}
+  .buttons{display:flex; gap:10px; flex-wrap:wrap; justify-content:center;}
+  .buttons button{
+    font-size:17px; font-weight:900; font-style:italic; letter-spacing:1px;
+    padding:12px 26px; border:none; border-radius:12px; cursor:pointer;
+    text-transform:uppercase; color:#fff;
+    box-shadow:0 4px 0 rgba(0,0,0,.4);
+    transition:transform .05s;
+  }
+  .buttons button:active{transform:translateY(3px); box-shadow:0 1px 0 rgba(0,0,0,.4);}
+  #startBtn{background:linear-gradient(180deg,#ff2b1f,var(--red));}
+  #pauseBtn{background:linear-gradient(180deg,#ffbf1f,#e0a800); color:#222;}
+  #resetBtn{background:linear-gradient(180deg,#555,#3a3a3a);}
+  .buttons button:disabled{opacity:.4; cursor:default;}
+  #hint{font-size:12px; color:#888; min-height:15px; text-align:center;}
+</style>
+</head>
+<body>
+<header><h1>🏁 Гонка-таймер 🏎️</h1></header>
+<div class="checker"></div>
+
+<div id="trackWrap">
+  <canvas id="track"></canvas>
+  <div id="hud">
+    <div id="timeText">00:00</div>
+    <div id="progressBar"><div id="progressFill"></div></div>
+  </div>
+  <div id="finishOverlay">
+    <div class="flag">🏁</div>
+    <div class="win">ФИНИШ!</div>
+    <div class="buttons"><button id="againBtn" style="background:linear-gradient(180deg,#ff2b1f,#e10600)">Новая гонка</button></div>
+  </div>
+</div>
+
+<div class="checker"></div>
+<div id="controls">
+  <div class="timeInputs">
+    <label>Часы<input id="inH" type="number" min="0" max="24" value="0" inputmode="numeric"></label>
+    <label>Минуты<input id="inM" type="number" min="0" max="59" value="1" inputmode="numeric"></label>
+    <label>Секунды<input id="inS" type="number" min="0" max="59" value="0" inputmode="numeric"></label>
+  </div>
+  <div class="presets">
+    <button data-s="30">30 сек</button>
+    <button data-s="60">1 мин</button>
+    <button data-s="300">5 мин</button>
+    <button data-s="600">10 мин</button>
+    <button data-s="900">15 мин</button>
+    <button data-s="1800">30 мин</button>
+    <button data-s="3600">1 час</button>
+  </div>
+  <div class="buttons">
+    <button id="startBtn">Старт 🏁</button>
+    <button id="pauseBtn" disabled>Пауза</button>
+    <button id="resetBtn" disabled>Сброс</button>
+  </div>
+  <div id="hint">Поставь время — и машинка проедет ровно один круг за него!</div>
+</div>
+
+<script>
+"use strict";
+/* ================= PWA: манифест (иконки рисуются на canvas) + service worker ================= */
+(function setupPWA(){
+  function makeIcon(size){
+    const c = document.createElement("canvas"); c.width = c.height = size;
+    const g = c.getContext("2d");
+    g.fillStyle = "#e10600"; g.fillRect(0,0,size,size);
+    const cell = size/8;
+    for(let y=0;y<2;y++)for(let x=0;x<8;x++){
+      g.fillStyle = (x+y)%2 ? "#111" : "#fff";
+      g.fillRect(x*cell, y*cell, cell, cell);
+    }
+    g.fillStyle = "#fff";
+    g.font = "900 italic " + Math.round(size*0.42) + "px Arial";
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText("95", size/2, size*0.62);
+    return c.toDataURL("image/png");
+  }
+  const base = location.href.split("#")[0].split("?")[0];
+  const scope = base.slice(0, base.lastIndexOf("/") + 1);
+  const manifest = {
+    name: "Гонка-таймер", short_name: "Таймер",
+    description: "Детский таймер: машинка проезжает один круг за заданное время",
+    lang: "ru", start_url: base, scope: scope,
+    display: "standalone", orientation: "any",
+    background_color: "#15151e", theme_color: "#e10600",
+    icons: [
+      {src: makeIcon(192), sizes: "192x192", type: "image/png", purpose: "any"},
+      {src: makeIcon(512), sizes: "512x512", type: "image/png", purpose: "any"}
+    ]
+  };
+  const link = document.createElement("link");
+  link.rel = "manifest";
+  link.href = "data:application/manifest+json;charset=utf-8," + encodeURIComponent(JSON.stringify(manifest));
+  document.head.appendChild(link);
+  const fav = document.createElement("link");
+  fav.rel = "icon"; fav.href = makeIcon(192);
+  document.head.appendChild(fav);
+  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+    navigator.serviceWorker.register("sw.js").catch(()=>{});
+  }
+})();
+
+/* ================= DOM ================= */
+const canvas = document.getElementById("track");
+const ctx = canvas.getContext("2d");
+const wrap = document.getElementById("trackWrap");
+const timeText = document.getElementById("timeText");
+const progressFill = document.getElementById("progressFill");
+const finishOverlay = document.getElementById("finishOverlay");
+const inH = document.getElementById("inH"), inM = document.getElementById("inM"), inS = document.getElementById("inS");
+const startBtn = document.getElementById("startBtn"), pauseBtn = document.getElementById("pauseBtn"),
+      resetBtn = document.getElementById("resetBtn"), againBtn = document.getElementById("againBtn");
+const hint = document.getElementById("hint");
+const presetBtns = [...document.querySelectorAll(".presets button")];
+
+/* ================= Трек: случайный замкнутый овал в стиле «Тачки» ================= */
+let controlPts = [];   // опорные точки в нормализованных координатах (0..1)
+let samples = [];      // сглаженные точки в пикселях
+let cum = [];          // накопленная длина
+let totalLen = 0;
+let W = 0, H = 0, DPR = 1, trackW = 60;
+
+function generateTrack(){
+  controlPts = [];
+  const N = 10;
+  for(let i=0;i<N;i++){
+    const a = (i/N) * Math.PI*2;
+    const jitter = 0.82 + Math.random()*0.32;      // неровности, но овал узнаваем
+    const stretch = 1 + 0.18*Math.sin(a*2 + Math.random()); // лёгкая вытянутость
+    controlPts.push({
+      x: 0.5 + Math.cos(a)*0.37*jitter*stretch,
+      y: 0.5 + Math.sin(a)*0.33*jitter
+    });
+  }
+  rebuildGeometry();
+}
+
+function catmull(p0,p1,p2,p3,t){
+  const t2=t*t, t3=t2*t;
+  return {
+    x: 0.5*((2*p1.x)+(-p0.x+p2.x)*t+(2*p0.x-5*p1.x+4*p2.x-p3.x)*t2+(-p0.x+3*p1.x-3*p2.x+p3.x)*t3),
+    y: 0.5*((2*p1.y)+(-p0.y+p2.y)*t+(2*p0.y-5*p1.y+4*p2.y-p3.y)*t2+(-p0.y+3*p1.y-3*p2.y+p3.y)*t3)
+  };
+}
+
+function rebuildGeometry(){
+  const n = controlPts.length;
+  if(!n) return;
+  samples = [];
+  const STEPS = 60;
+  for(let i=0;i<n;i++){
+    const p0=controlPts[(i-1+n)%n], p1=controlPts[i], p2=controlPts[(i+1)%n], p3=controlPts[(i+2)%n];
+    for(let s=0;s<STEPS;s++){
+      const p = catmull(p0,p1,p2,p3,s/STEPS);
+      samples.push({x:p.x*W, y:p.y*H});
+    }
+  }
+  cum = [0];
+  for(let i=1;i<=samples.length;i++){
+    const a=samples[i-1], b=samples[i%samples.length];
+    cum.push(cum[i-1] + Math.hypot(b.x-a.x, b.y-a.y));
+  }
+  totalLen = cum[cum.length-1];
+  trackW = Math.max(38, Math.min(90, Math.min(W,H)*0.115));
+}
+
+function pointAt(dist){
+  dist = ((dist % totalLen) + totalLen) % totalLen;
+  let lo=0, hi=cum.length-1;
+  while(lo<hi){ const mid=(lo+hi)>>1; if(cum[mid]<dist) lo=mid+1; else hi=mid; }
+  const i = Math.max(1, lo);
+  const a = samples[i-1], b = samples[i%samples.length];
+  const segLen = cum[i]-cum[i-1] || 1;
+  const t = (dist-cum[i-1])/segLen;
+  return {
+    x: a.x+(b.x-a.x)*t,
+    y: a.y+(b.y-a.y)*t,
+    angle: Math.atan2(b.y-a.y, b.x-a.x)
+  };
+}
+
+function resize(){
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = wrap.clientWidth; H = wrap.clientHeight;
+  canvas.width = Math.round(W*DPR); canvas.height = Math.round(H*DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  rebuildGeometry();
+}
+window.addEventListener("resize", resize);
+
+/* ================= Отрисовка ================= */
+function tracePath(){
+  ctx.beginPath();
+  ctx.moveTo(samples[0].x, samples[0].y);
+  for(let i=1;i<samples.length;i++) ctx.lineTo(samples[i].x, samples[i].y);
+  ctx.closePath();
+}
+
+function drawScene(){
+  // трава с полосами покоса
+  ctx.fillStyle = "#4aa53e";
+  ctx.fillRect(0,0,W,H);
+  ctx.fillStyle = "rgba(255,255,255,0.05)";
+  const band = Math.max(30, H/10);
+  for(let y=0;y<H;y+=band*2) ctx.fillRect(0,y,W,band);
+
+  if(!samples.length) return;
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+
+  // бордюры: красная основа + белая пунктирная поверх
+  tracePath();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = "#c62828"; ctx.lineWidth = trackW + 16; ctx.stroke();
+  tracePath();
+  ctx.strokeStyle = "#f5f5f5"; ctx.lineWidth = trackW + 16;
+  ctx.setLineDash([16,16]); ctx.stroke(); ctx.setLineDash([]);
+
+  // белая кромка + асфальт
+  tracePath();
+  ctx.strokeStyle = "#e8e8e8"; ctx.lineWidth = trackW + 4; ctx.stroke();
+  tracePath();
+  ctx.strokeStyle = "#4a4a52"; ctx.lineWidth = trackW - 4; ctx.stroke();
+
+  // лёгкая текстура асфальта — тёмная центральная полоса
+  tracePath();
+  ctx.strokeStyle = "rgba(0,0,0,0.10)"; ctx.lineWidth = trackW*0.55; ctx.stroke();
+
+  // осевая жёлтая пунктирная линия
+  tracePath();
+  ctx.strokeStyle = "#ffd400"; ctx.lineWidth = 3;
+  ctx.setLineDash([22,20]); ctx.stroke(); ctx.setLineDash([]);
+
+  // надпись на внутреннем поле
+  ctx.save();
+  ctx.translate(W/2, H/2);
+  ctx.rotate(-0.06);
+  ctx.fillStyle = "rgba(255,255,255,0.30)";
+  ctx.font = "900 italic " + Math.max(16, Math.min(W,H)*0.055) + "px Arial";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText("PISTON CUP", 0, -Math.min(W,H)*0.03);
+  ctx.font = "900 italic " + Math.max(12, Math.min(W,H)*0.035) + "px Arial";
+  ctx.fillText("⏱ 1 КРУГ = ТВОЁ ВРЕМЯ", 0, Math.min(W,H)*0.035);
+  ctx.restore();
+
+  drawStartLine();
+  const p = pointAt(progress * totalLen);
+  drawCar(p.x, p.y, p.angle, trackW*0.82);
+}
+
+function drawStartLine(){
+  const p = pointAt(0);
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(p.angle);
+  const w = trackW - 6, cols = 3, rows = Math.max(6, Math.round(w/9));
+  const cw = 8, ch = w/rows;
+  for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+    ctx.fillStyle = (r+c)%2 ? "#111" : "#fff";
+    ctx.fillRect(-cols*cw/2 + c*cw, -w/2 + r*ch, cw, ch);
+  }
+  ctx.restore();
+}
+
+function drawCar(x,y,angle,L){
+  const Wc = L*0.52;
+  ctx.save();
+  ctx.translate(x,y); ctx.rotate(angle);
+
+  // тень
+  ctx.fillStyle = "rgba(0,0,0,0.25)";
+  ctx.beginPath();
+  ctx.ellipse(2, 3, L*0.55, Wc*0.62, 0, 0, Math.PI*2);
+  ctx.fill();
+
+  // колёса
+  ctx.fillStyle = "#111";
+  const wl = L*0.24, ww = Wc*0.22;
+  [[ L*0.26, Wc*0.5],[ L*0.26,-Wc*0.5],[-L*0.28, Wc*0.5],[-L*0.28,-Wc*0.5]].forEach(([wx,wy])=>{
+    ctx.beginPath();
+    ctx.roundRect(wx-wl/2, wy-ww/2, wl, ww, 3);
+    ctx.fill();
+  });
+
+  // задний спойлер
+  ctx.fillStyle = "#8e0000";
+  ctx.beginPath();
+  ctx.roundRect(-L*0.52, -Wc*0.56, L*0.1, Wc*1.12, 2);
+  ctx.fill();
+
+  // корпус
+  const grad = ctx.createLinearGradient(0,-Wc/2,0,Wc/2);
+  grad.addColorStop(0,"#ff3b2f"); grad.addColorStop(0.5,"#e10600"); grad.addColorStop(1,"#a80400");
+  ctx.fillStyle = grad;
+  ctx.strokeStyle = "#6d0000"; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(-L/2, -Wc/2, L, Wc, Wc*0.32);
+  ctx.fill(); ctx.stroke();
+
+  // лобовое стекло (ближе к переду)
+  ctx.fillStyle = "#1c2733";
+  ctx.beginPath();
+  ctx.roundRect(L*0.04, -Wc*0.34, L*0.2, Wc*0.68, 4);
+  ctx.fill();
+  // заднее стекло
+  ctx.beginPath();
+  ctx.roundRect(-L*0.34, -Wc*0.3, L*0.12, Wc*0.6, 3);
+  ctx.fill();
+
+  // номер 95 в белом круге
+  ctx.fillStyle = "#fff";
+  ctx.beginPath();
+  ctx.arc(-L*0.1, 0, Wc*0.27, 0, Math.PI*2);
+  ctx.fill();
+  ctx.fillStyle = "#e10600";
+  ctx.font = "900 italic " + Math.round(Wc*0.32) + "px Arial";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText("95", -L*0.1, 1);
+
+  // фары
+  ctx.fillStyle = "#ffe680";
+  ctx.beginPath(); ctx.arc(L*0.46, -Wc*0.26, Wc*0.08, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(L*0.46,  Wc*0.26, Wc*0.08, 0, Math.PI*2); ctx.fill();
+
+  ctx.restore();
+}
+
+/* ================= Звук ================= */
+let audioCtx = null;
+function ensureAudio(){
+  if(!audioCtx){
+    try{ audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }catch(e){}
+  }
+  if(audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+}
+function beep(freq, dur, delay=0, vol=0.18){
+  if(!audioCtx) return;
+  const t = audioCtx.currentTime + delay;
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = "square"; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(audioCtx.destination);
+  o.start(t); o.stop(t + dur);
+}
+function fanfare(){
+  [523,659,784,1047].forEach((f,i)=>beep(f, 0.22, i*0.16));
+  beep(1319, 0.5, 0.68, 0.2);
+}
+
+/* ================= Таймер ================= */
+let state = "idle";        // idle | running | paused | finished
+let duration = 60;         // секунд
+let startTs = 0, pausedTotal = 0, pauseStart = 0;
+let progress = 0;
+
+function readDuration(){
+  const h = Math.min(24, Math.max(0, parseInt(inH.value)||0));
+  const m = Math.min(59, Math.max(0, parseInt(inM.value)||0));
+  const s = Math.min(59, Math.max(0, parseInt(inS.value)||0));
+  return Math.min(86400, Math.max(1, h*3600 + m*60 + s));
+}
+function setInputs(sec){
+  inH.value = Math.floor(sec/3600);
+  inM.value = Math.floor(sec%3600/60);
+  inS.value = sec%60;
+}
+function fmt(sec){
+  sec = Math.max(0, sec);
+  const h = Math.floor(sec/3600), m = Math.floor(sec%3600/60), s = Math.floor(sec%60);
+  const mm = String(m).padStart(2,"0"), ss = String(s).padStart(2,"0");
+  if(h > 0) return h + ":" + mm + ":" + ss;
+  if(duration < 10 && state === "running") return mm + ":" + ss + "." + Math.floor((sec%1)*10);
+  return mm + ":" + ss;
+}
+function setControlsLocked(locked){
+  [inH,inM,inS,...presetBtns].forEach(el=>el.disabled = locked);
+}
+function updateButtons(){
+  startBtn.disabled = (state === "running" || state === "paused");
+  pauseBtn.disabled = !(state === "running" || state === "paused");
+  pauseBtn.textContent = state === "paused" ? "Продолжить" : "Пауза";
+  resetBtn.disabled = (state === "idle");
+}
+
+function start(){
+  duration = readDuration();
+  setInputs(duration);
+  generateTrack();               // каждый заезд — новый трек
+  state = "running";
+  startTs = performance.now();
+  pausedTotal = 0; progress = 0;
+  finishOverlay.classList.remove("show");
+  setControlsLocked(true);
+  updateButtons();
+  hint.textContent = "Молния Маквин в пути! 🏎️💨";
+  ensureAudio();
+  beep(440,0.12); beep(440,0.12,0.2); beep(880,0.3,0.4);
+}
+function togglePause(){
+  if(state === "running"){
+    state = "paused"; pauseStart = performance.now();
+    hint.textContent = "Пит-стоп ⏸";
+  } else if(state === "paused"){
+    pausedTotal += performance.now() - pauseStart;
+    state = "running";
+    hint.textContent = "Снова в гонке! 🏎️💨";
+  }
+  updateButtons();
+}
+function reset(){
+  state = "idle"; progress = 0;
+  finishOverlay.classList.remove("show");
+  setControlsLocked(false);
+  duration = readDuration();
+  timeText.textContent = fmt(duration);
+  progressFill.style.width = "0%";
+  hint.textContent = "Поставь время — и машинка проедет ровно один круг за него!";
+  updateButtons();
+}
+function finish(){
+  state = "finished"; progress = 1;
+  timeText.textContent = "00:00";
+  progressFill.style.width = "100%";
+  finishOverlay.classList.add("show");
+  setControlsLocked(false);
+  hint.textContent = "Круг пройден! Время вышло ⏰";
+  updateButtons();
+  ensureAudio(); fanfare();
+  if(navigator.vibrate) navigator.vibrate([200,100,200,100,400]);
+}
+
+function tick(){
+  if(state === "running"){
+    const elapsed = (performance.now() - startTs - pausedTotal)/1000;
+    progress = Math.min(1, elapsed/duration);
+    timeText.textContent = fmt(duration - elapsed);
+    progressFill.style.width = (progress*100).toFixed(2) + "%";
+    if(progress >= 1) finish();
+  } else if(state === "paused"){
+    const elapsed = (pauseStart - startTs - pausedTotal)/1000;
+    timeText.textContent = fmt(duration - elapsed);
+  }
+}
+
+/* ================= События ================= */
+startBtn.addEventListener("click", start);
+pauseBtn.addEventListener("click", togglePause);
+resetBtn.addEventListener("click", reset);
+againBtn.addEventListener("click", reset);
+[inH,inM,inS].forEach(inp=>inp.addEventListener("input", ()=>{
+  if(state === "idle" || state === "finished"){
+    duration = readDuration();
+    timeText.textContent = fmt(duration);
+  }
+}));
+presetBtns.forEach(b=>b.addEventListener("click", ()=>{
+  setInputs(parseInt(b.dataset.s));
+  duration = readDuration();
+  timeText.textContent = fmt(duration);
+}));
+
+/* ================= Запуск ================= */
+generateTrack();
+resize();
+duration = readDuration();
+timeText.textContent = fmt(duration);
+updateButtons();
+
+function loop(){
+  tick();
+  drawScene();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+// тик и в фоновой вкладке, чтобы финиш срабатывал вовремя
+setInterval(tick, 500);
+</script>
+</body>
+</html>
